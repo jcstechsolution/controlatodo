@@ -130,6 +130,24 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Catálogo en línea para clientes: lectura pública. Solo contiene datos de venta al público
+    // (nombre, marca, descripción, precio, disponible/agotado y fotos). Nunca costos ni proveedores.
+    match /jaystore_publico/{id} {
+      allow read: if true;
+      allow create, update: if jsStaff() && id == 'tienda'
+        && request.resource.data.keys().hasOnly(['json', 'ts'])
+        && request.resource.data.json is string && request.resource.data.json.size() < 900000;
+      allow delete: if false;
+    }
+    match /jaystore_publico_fotos/{pid} {
+      allow read: if true;
+      allow create, update: if jsStaff()
+        && request.resource.data.keys().hasOnly(['foto', 'ver'])
+        && request.resource.data.foto is string && request.resource.data.foto.matches('data:image/.*')
+        && request.resource.data.foto.size() < 300000;
+      allow delete: if jsStaff();
+    }
+
     // Dispositivos suscritos a notificaciones push (los lee la Cloud Function con permisos de servidor).
     match /jaystore_push/{id} {
       allow read: if jsAdmin() || (jsStaff() && resource.data.email == jsEmail());
