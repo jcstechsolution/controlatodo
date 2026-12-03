@@ -130,6 +130,17 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Dispositivos suscritos a notificaciones push (los lee la Cloud Function con permisos de servidor).
+    match /jaystore_push/{id} {
+      allow read: if jsAdmin() || (jsStaff() && resource.data.email == jsEmail());
+      allow create, update: if jsStaff()
+        && request.resource.data.email == jsEmail()
+        && request.resource.data.keys().hasOnly(['email', 'rol', 'sub', 'types', 'dispositivo', 'ts'])
+        && request.resource.data.sub.endpoint is string
+        && request.resource.data.sub.endpoint.matches('https://.*');
+      allow delete: if jsAdmin() || (jsStaff() && resource.data.email == jsEmail());
+    }
+
     // Cualquier otra ruta queda denegada por defecto — esto incluye
     // `processedPurchaseTokens/{token}`, usada solo por las Cloud Functions
     // de billing (Admin SDK) para evitar que un mismo pago de Play active
