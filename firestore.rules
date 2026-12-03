@@ -54,15 +54,81 @@ service cloud.firestore {
     // ── JAY STORE · Inventario (web app aparte, https://jaystore-cr.web.app,
     // código en c:\PROYECTOS JCS TECH SOLUTIONS\Store). Comparte este
     // proyecto; sus reglas viven AQUÍ y se publican desde esta carpeta.
-    // Solo estas cuentas pueden ver y cambiar el inventario.
-    function jayStoreUser() {
-      return request.auth != null && request.auth.token.email in [
+    // JAY STORE 2.0: dueñas fijas (administradoras) + usuarios en
+    // jaystore_usuarios/{correo} con rol 'admin' o 'vendedor'. Todas las
+    // cuentas deben tener el correo confirmado. Las ventas nunca se borran.
+    function jsAuthed() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function jsEmail() { return request.auth.token.email; }
+    function jsOwner() {
+      return jsAuthed() && jsEmail() in [
         'jafetch16@gmail.com',
         'josselyngarcia07@gmail.com'
       ];
     }
-    match /jaystore_productos/{id} { allow read, write: if jayStoreUser(); }
-    match /jaystore_ventas/{id}    { allow read, write: if jayStoreUser(); }
+    function jsUserPath() {
+      return /databases/$(database)/documents/jaystore_usuarios/$(jsEmail());
+    }
+    function jsMember(rol) {
+      return jsAuthed() && exists(jsUserPath())
+        && get(jsUserPath()).data.activo == true
+        && get(jsUserPath()).data.rol == rol;
+    }
+    function jsAdmin() { return jsOwner() || jsMember('admin'); }
+    function jsStaff() { return jsAdmin() || jsMember('vendedor'); }
+
+    match /jaystore_productos/{id} {
+      allow read: if jsStaff();
+      allow create, delete: if jsAdmin();
+      // Un vendedor solo puede sumar unidades vendidas (al registrar una venta).
+      allow update: if jsAdmin() || (jsStaff()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vendido'])
+        && request.resource.data.vendido > resource.data.get('vendido', 0));
+    }
+    match /jaystore_ventas/{id} {
+      allow read: if jsAdmin() || (jsStaff() && resource.data.vendedor == jsEmail());
+      allow create: if jsStaff() && request.resource.data.vendedor == jsEmail()
+        && request.resource.data.estado == 'activa';
+      allow update: if jsAdmin();   // anular (no se borran)
+      allow delete: if false;
+    }
+    match /jaystore_config/contador {
+      allow read: if jsStaff();
+      allow create: if jsAdmin();
+      allow update: if jsAdmin()
+        || (jsStaff() && request.resource.data.n == resource.data.n + 1);
+    }
+    match /jaystore_config/general {
+      allow read: if jsStaff();
+      allow write: if jsAdmin();
+    }
+    match /jaystore_clientes/{id} {
+      allow read, create, update: if jsStaff();
+      allow delete: if jsAdmin();
+    }
+    match /jaystore_categorias/{id} {
+      allow read: if jsStaff();
+      allow write: if jsAdmin();
+    }
+    match /jaystore_proveedores/{id} { allow read, write: if jsAdmin(); }
+    match /jaystore_movimientos/{id} {
+      allow read, create: if jsAdmin();
+      allow update, delete: if false;
+    }
+    match /jaystore_usuarios/{email} {
+      allow read: if jsAdmin() || (jsAuthed() && email == jsEmail());
+      allow write: if jsAdmin();
+    }
+    match /jaystore_auditoria/{id} {
+      allow read: if jsAdmin();
+      allow create: if jsStaff() && request.resource.data.usuario == jsEmail();
+      allow update, delete: if false;
+    }
+    match /jaystore_respaldos/{id} {
+      allow read, create: if jsAdmin();
+      allow update, delete: if false;
+    }
 
     // Cualquier otra ruta queda denegada por defecto — esto incluye
     // `processedPurchaseTokens/{token}`, usada solo por las Cloud Functions
